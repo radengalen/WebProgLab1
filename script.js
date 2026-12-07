@@ -1,5 +1,4 @@
 const form = document.getElementById("point-form");
-const xCheckboxes = document.querySelectorAll('input[name="x"]');
 const yInput = document.getElementById("y-input");
 const rRadios = document.querySelectorAll('input[name="r"]');
 const errorMessage = document.getElementById("error-message");
@@ -11,25 +10,21 @@ const ctx = canvas.getContext("2d");
 const STORAGE_KEY = "webLab1Results";
 const X_VALUES = [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2];
 const R_VALUES = [1, 2, 3, 4, 5];
+const NUMBER_PATTERN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 let loadedStorage = null;
 let storageWritable = false;
 let results = loadResults();
 
-// Only one X can be selected
-xCheckboxes.forEach(checkbox => {
-    checkbox.addEventListener("change", () => {
-        if (checkbox.checked) {
-            xCheckboxes.forEach(other => {
-                if (other !== checkbox) other.checked = false;
-            });
-        }
-    });
-});
-
 // Redraw graph when R changes
 rRadios.forEach(radio => {
     radio.addEventListener("change", () => {
-        drawGraph(Number(radio.value));
+        if (!radio.checked) return;
+
+        const r = readRadius();
+        if (r === null) return;
+
+        errorMessage.textContent = "";
+        drawGraph(r);
     });
 });
 
@@ -37,22 +32,26 @@ form.addEventListener("submit", event => {
     event.preventDefault();
     errorMessage.textContent = "";
 
-    const selectedX = document.querySelector('input[name="x"]:checked');
-    if (!selectedX) {
-        showError("Please select an X value.");
+    const selectedX = Array.from(document.querySelectorAll('input[name="x"]:checked'));
+    if (selectedX.length === 0) {
+        showError("Please select at least one X value.");
         return;
     }
 
-    const x = Number(selectedX.value);
+    const xValues = selectedX.map(input => readAllowedValue(input.value, X_VALUES));
+    if (xValues.includes(null)) {
+        showError("X must be one of the values from -2 to 2 in steps of 0.5.");
+        return;
+    }
+
     const yText = yInput.value.trim().replace(",", ".");
-    const numberPattern = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
     if (yText === "") {
         showError("Please enter a Y value.");
         return;
     }
 
-    if (!numberPattern.test(yText)) {
+    if (!NUMBER_PATTERN.test(yText)) {
         showError("Y must be a valid number.");
         return;
     }
@@ -69,29 +68,46 @@ form.addEventListener("submit", event => {
         return;
     }
 
-    const selectedR = document.querySelector('input[name="r"]:checked');
+    const r = readRadius();
+    if (r === null) return;
 
-    if (!selectedR) {
-        showError("Please select an R value.");
-        return;
-    }
-
-    const r = Number(selectedR.value);
-    const hit = checkHit(x, y, r);
-
-    results.push({
+    const timestamp = Date.now();
+    const newResults = xValues.map(x => ({
         x,
         y,
         r,
-        hit,
-        timestamp: Date.now()
-    });
+        hit: checkHit(x, y, r),
+        timestamp
+    }));
+    results.push(...newResults);
 
     saveResults();
     renderResults();
     drawGraph(r);
-    drawPoint(x, y, r, hit);
+    newResults.forEach(result => drawPoint(result.x, result.y, r, result.hit));
 });
+
+function readAllowedValue(text, allowedValues) {
+    const normalized = text.trim();
+    if (!NUMBER_PATTERN.test(normalized)) return null;
+
+    const value = Number(normalized);
+    return Number.isFinite(value) && allowedValues.includes(value) ? value : null;
+}
+
+function readRadius() {
+    const selectedR = document.querySelectorAll('input[name="r"]:checked');
+    if (selectedR.length !== 1) {
+        showError("Please select exactly one R value.");
+        return null;
+    }
+
+    const r = readAllowedValue(selectedR[0].value, R_VALUES);
+    if (r === null) {
+        showError("R must be one of: 1, 2, 3, 4, 5.");
+    }
+    return r;
+}
 
 function showError(message) {
     errorMessage.textContent = message;
